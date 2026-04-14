@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 
 import { cn } from "@/lib/utils";
@@ -34,6 +34,12 @@ const Agent = ({
   const [messages, setMessages] = useState<SavedMessage[]>([]);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [lastMessage, setLastMessage] = useState<string>("");
+  const [isGenerating, setIsGenerating] = useState(false);
+
+  // Use refs for values used inside async callbacks to avoid stale closures
+  const messagesRef = useRef<SavedMessage[]>([]);
+  const isGeneratingRef = useRef(false);
+  const hasGeneratedRef = useRef(false);
 
   useEffect(() => {
     const onCallStart = () => {
@@ -44,26 +50,20 @@ const Agent = ({
       setCallStatus(CallStatus.FINISHED);
     };
 
-    const onMessage = (message: Message) => {
+    const onMessage = (message: any) => {
       if (message.type === "transcript" && message.transcriptType === "final") {
-        const newMessage = { role: message.role, content: message.transcript };
+        const newMessage: SavedMessage = {
+          role: message.role,
+          content: message.transcript,
+        };
+        messagesRef.current = [...messagesRef.current, newMessage];
         setMessages((prev) => [...prev, newMessage]);
       }
     };
 
-    const onSpeechStart = () => {
-      console.log("speech start");
-      setIsSpeaking(true);
-    };
-
-    const onSpeechEnd = () => {
-      console.log("speech end");
-      setIsSpeaking(false);
-    };
-
-    const onError = (error: Error) => {
-      console.log("Error:", error);
-    };
+    const onSpeechStart = () => setIsSpeaking(true);
+    const onSpeechEnd = () => setIsSpeaking(false);
+    const onError = (error: Error) => console.error("Vapi Error:", error);
 
     vapi.on("call-start", onCallStart);
     vapi.on("call-end", onCallEnd);
@@ -86,33 +86,68 @@ const Agent = ({
     if (messages.length > 0) {
       setLastMessage(messages[messages.length - 1].content);
     }
+  }, [messages]);
 
-    const handleGenerateFeedback = async (messages: SavedMessage[]) => {
-      console.log("handleGenerateFeedback");
+  // Separate effect ONLY for call end — no isGenerating in deps
+  useEffect(() => {
+    if (callStatus !== CallStatus.FINISHED) return;
 
-      const { success, feedbackId: id } = await createFeedback({
-        interviewId: interviewId!,
-        userId: userId!,
-        transcript: messages,
-        feedbackId,
-      });
+    if (type === "generate") {
+      router.push("/");
+      return;
+    }
 
-      if (success && id) {
-        router.push(`/interview/${interviewId}/feedback`);
-      } else {
-        console.log("Error saving feedback");
+    // Prevent double invocation
+    if (isGeneratingRef.current || hasGeneratedRef.current) return;
+    isGeneratingRef.current = true;
+
+    const generateFeedback = async () => {
+      // Wait for Vapi to flush all final transcript packets
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+
+      const transcript = messagesRef.current;
+      console.log(
+        "Generating feedback with transcript length:",
+        transcript.length
+      );
+
+      if (!userId || !interviewId || transcript.length === 0) {
+        console.warn("Missing data for feedback. Redirecting...");
+        router.push("/");
+        return;
+      }
+
+      setIsGenerating(true);
+
+      try {
+        const result = await createFeedback({
+          interviewId,
+          userId,
+          transcript,
+          feedbackId,
+        });
+
+        console.log("createFeedback result:", result);
+
+        if (result.success) {
+          hasGeneratedRef.current = true;
+          console.log("Feedback saved! Redirecting to dashboard...");
+        } else {
+          const errResult = result as any;
+          console.error("Feedback save failed. Server error:", errResult.error || "No error message returned");
+        }
+      } catch (err) {
+        console.error("Exception during createFeedback:", err);
+      } finally {
+        setIsGenerating(false);
+        isGeneratingRef.current = false;
         router.push("/");
       }
     };
 
-    if (callStatus === CallStatus.FINISHED) {
-      if (type === "generate") {
-        router.push("/");
-      } else {
-        handleGenerateFeedback(messages);
-      }
-    }
-  }, [messages, callStatus, feedbackId, interviewId, router, type, userId]);
+    generateFeedback();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [callStatus]);
 
   const handleCall = async () => {
     setCallStatus(CallStatus.CONNECTING);
@@ -178,7 +213,19 @@ const Agent = ({
         </div>
       </div>
 
-      {messages.length > 0 && (
+      {isGenerating && (
+        <div className="flex flex-col items-center gap-4 my-8">
+          <div className="size-12 rounded-full border-2 border-t-primary-200 border-white/10 animate-spin" />
+          <p className="text-primary-200 font-bold uppercase tracking-widest text-[10px]">
+            Analyzing your performance...
+          </p>
+          <p className="text-light-100 text-xs opacity-60">
+            This may take a moment. Please don&apos;t close this page.
+          </p>
+        </div>
+      )}
+
+      {messages.length > 0 && !isGenerating && (
         <div className="transcript-border">
           <div className="transcript">
             <p
@@ -196,14 +243,17 @@ const Agent = ({
 
       <div className="w-full flex justify-center">
         {callStatus !== "ACTIVE" ? (
-          <button className="relative btn-call" onClick={() => handleCall()}>
+          <button
+            className="relative btn-call"
+            onClick={() => handleCall()}
+            disabled={isGenerating}
+          >
             <span
               className={cn(
                 "absolute animate-ping rounded-full opacity-75",
                 callStatus !== "CONNECTING" && "hidden"
               )}
             />
-
             <span className="relative">
               {callStatus === "INACTIVE" || callStatus === "FINISHED"
                 ? "Call"

@@ -4,9 +4,11 @@ import Image from "next/image";
 
 import { Button } from "./ui/button";
 import DisplayTechIcons from "./DisplayTechIcons";
+import { ArrowRight } from "lucide-react";
 
 import { cn, getRandomInterviewCover } from "@/lib/utils";
 import { getFeedbackByInterviewId } from "@/lib/actions/general.action";
+import ResultExpansion from "./ResultExpansion";
 
 const InterviewCard = async ({
   interviewId,
@@ -15,14 +17,20 @@ const InterviewCard = async ({
   type,
   techstack,
   createdAt,
+  feedbackSummary,
 }: InterviewCardProps) => {
-  const feedback =
-    userId && interviewId
-      ? await getFeedbackByInterviewId({
-          interviewId,
-          userId,
-        })
-      : null;
+  // Use denormalized summary if available, otherwise fetch full feedback
+  const feedback = feedbackSummary
+    ? ({
+        totalScore: feedbackSummary.totalScore,
+        finalAssessment: feedbackSummary.finalAssessment,
+      } as Feedback)
+    : userId && interviewId
+    ? await getFeedbackByInterviewId({
+        interviewId,
+        userId,
+      })
+    : null;
 
   const normalizedType = /mix/gi.test(type) ? "Mixed" : type;
 
@@ -38,8 +46,9 @@ const InterviewCard = async ({
   ).format("MMM D, YYYY");
 
   return (
-    <div className="card-border w-[360px] max-sm:w-full min-h-96">
-      <div className="card-interview">
+    <div className="card-border w-[360px] max-sm:w-full min-h-96 h-fit">
+      <div className="card-interview h-full">
+        <div className="absolute top-2 left-2 text-[8px] opacity-30 text-white z-50">v2.1</div>
         <div>
           {/* Type Badge */}
           <div
@@ -52,56 +61,64 @@ const InterviewCard = async ({
           </div>
 
           {/* Cover Image */}
-          <Image
-            src={getRandomInterviewCover()}
-            alt="cover-image"
-            width={90}
-            height={90}
-            className="rounded-full object-fit size-[90px]"
-          />
+          <div className="flex items-center gap-4">
+            <Image
+              src={getRandomInterviewCover()}
+              alt="cover-image"
+              width={60}
+              height={60}
+              className="rounded-full object-fit size-[60px]"
+            />
+            <div>
+              <h3 className="capitalize text-xl">{role}</h3>
+              <div className="flex flex-row gap-4 mt-1 opacity-70">
+                <div className="flex flex-row gap-1 items-center">
+                  <Image
+                    src="/calendar.svg"
+                    width={14}
+                    height={14}
+                    alt="calendar"
+                  />
+                  <p className="text-xs">{formattedDate}</p>
+                </div>
 
-          {/* Interview Role */}
-          <h3 className="mt-5 capitalize">{role} Interview</h3>
-
-          {/* Date & Score */}
-          <div className="flex flex-row gap-5 mt-3">
-            <div className="flex flex-row gap-2">
-              <Image
-                src="/calendar.svg"
-                width={22}
-                height={22}
-                alt="calendar"
-              />
-              <p>{formattedDate}</p>
-            </div>
-
-            <div className="flex flex-row gap-2 items-center">
-              <Image src="/star.svg" width={22} height={22} alt="star" />
-              <p>{feedback?.totalScore || "---"}/100</p>
+                <div className="flex flex-row gap-1 items-center">
+                  <Image src="/star.svg" width={14} height={14} alt="star" />
+                  <p className="text-xs font-bold">{feedback?.totalScore || "---"}/100</p>
+                </div>
+              </div>
             </div>
           </div>
 
-          {/* Feedback or Placeholder Text */}
-          <p className="line-clamp-2 mt-5">
-            {feedback?.finalAssessment ||
-              "You haven't taken this interview yet. Take it now to improve your skills."}
-          </p>
-        </div>
+          <div className="mt-6">
+            <DisplayTechIcons techStack={techstack} />
+          </div>
 
-        <div className="flex flex-row justify-between">
-          <DisplayTechIcons techStack={techstack} />
+          {/* Feedback/Result Section (Always Visible) */}
+          <div className="flex flex-col gap-4">
+            <ResultExpansion feedback={feedback as any} interviewId={interviewId!} />
+            
+            <Button asChild className={cn(
+              "w-full h-12 rounded-xl mt-2 flex items-center justify-center gap-2",
+              feedback ? "btn-primary" : "bg-dark-200 text-light-100 hover:bg-dark-300 border border-white/5 opacity-50 pointer-events-none"
+            )}>
+              <Link href={feedback ? `/interview/${interviewId}/feedback` : "#"}>
+                <ArrowRight className="size-4" />
+                {feedback ? "Full Result Analysis" : "Result Analysis Pending"}
+              </Link>
+            </Button>
+          </div>
 
-          <Button className="btn-primary">
-            <Link
-              href={
-                feedback
-                  ? `/interview/${interviewId}/feedback`
-                  : `/interview/${interviewId}`
-              }
-            >
-              {feedback ? "Check Feedback" : "View Interview"}
-            </Link>
-          </Button>
+          {!feedback && (
+            <div className="mt-8 flex flex-col gap-4">
+              <Button asChild className="btn-primary w-full h-12 rounded-xl">
+                <Link href={`/interview/${interviewId}`} className="flex items-center gap-2">
+                  Practice Now
+                  <ArrowRight className="size-4" />
+                </Link>
+              </Button>
+            </div>
+          )}
         </div>
       </div>
     </div>

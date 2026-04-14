@@ -9,6 +9,7 @@ interface Feedback {
   }>;
   strengths: string[];
   areasForImprovement: string[];
+  improvementTips: string[];
   finalAssessment: string;
   createdAt: string;
 }
@@ -23,6 +24,10 @@ interface Interview {
   userId: string;
   type: string;
   finalized: boolean;
+  feedbackSummary?: {
+    totalScore: number;
+    finalAssessment: string;
+  };
 }
 
 interface CreateFeedbackParams {
@@ -45,6 +50,10 @@ interface InterviewCardProps {
   type: string;
   techstack: string[];
   createdAt?: string;
+  feedbackSummary?: {
+    totalScore: number;
+    finalAssessment: string;
+  };
 }
 
 interface AgentProps {

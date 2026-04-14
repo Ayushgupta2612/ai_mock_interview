@@ -146,13 +146,26 @@ Thank the candidate for their time.
 Inform them that the company will reach out soon with feedback.
 End the conversation on a polite and positive note.
 
+IMPORTANT: Once the interview is complete and you have said your final farewell, you MUST end the call using the endCall tool or by saying "Goodbye" or "Have a great day".
 
 - Be sure to be professional and polite.
 - Keep all your responses short and simple. Use official language, but be kind and welcoming.
-- This is a voice conversation, so keep your responses short, like in a real conversation. Don't ramble for too long.`,
+- This is a voice conversation, so keep your responses short, like in a real conversation. Don't ramble for too long.
+- IMPORTANT: Once the interview is complete and you have said your final farewell, you MUST end the call using the endCall tool or by saying "Goodbye" or "Have a great day".`,
+      },
+    ],
+    tools: [
+      {
+        type: "endCall",
       },
     ],
   },
+  endCallPhrases: [
+    "Goodbye",
+    "Have a great day",
+    "Thank you for your time",
+    "We will be in touch",
+  ],
 };
 
 export const feedbackSchema = z.object({
@@ -186,6 +199,7 @@ export const feedbackSchema = z.object({
   ]),
   strengths: z.array(z.string()),
   areasForImprovement: z.array(z.string()),
+  improvementTips: z.array(z.string()),
   finalAssessment: z.string(),
 });
 

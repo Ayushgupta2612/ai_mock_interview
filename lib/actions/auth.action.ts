@@ -113,8 +113,11 @@ export async function getCurrentUser(): Promise<User | null> {
       .get();
     if (!userRecord.exists) return null;
 
+    const data = userRecord.data();
     return {
-      ...userRecord.data(),
+      name: data?.name || decodedClaims.name || "",
+      email: data?.email || decodedClaims.email || "",
+      ...data,
       id: userRecord.id,
     } as User;
   } catch (error) {

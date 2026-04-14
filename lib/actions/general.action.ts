@@ -5,9 +5,14 @@ import { google } from "@ai-sdk/google";
 
 import { db } from "@/firebase/admin";
 import { feedbackSchema } from "@/constants";
+import { revalidatePath } from "next/cache";
 
 export async function createFeedback(params: CreateFeedbackParams) {
   const { interviewId, userId, transcript, feedbackId } = params;
+
+  if (!transcript || transcript.length === 0) {
+    return { success: false, message: "Empty transcript" };
+  }
 
   try {
     const formattedTranscript = transcript
@@ -18,7 +23,7 @@ export async function createFeedback(params: CreateFeedbackParams) {
       .join("");
 
     const { object } = await generateObject({
-      model: google("gemini-2.0-flash-001", {
+      model: google("gemini-2.5-flash", {
         structuredOutputs: false,
       }),
       schema: feedbackSchema,
@@ -30,12 +35,14 @@ export async function createFeedback(params: CreateFeedbackParams) {
         Please score the candidate from 0 to 100 in the following areas. Do not add categories other than the ones provided:
         - **Communication Skills**: Clarity, articulation, structured responses.
         - **Technical Knowledge**: Understanding of key concepts for the role.
-        - **Problem-Solving**: Ability to analyze problems and propose solutions.
-        - **Cultural & Role Fit**: Alignment with company values and job role.
-        - **Confidence & Clarity**: Confidence in responses, engagement, and clarity.
+        - **Problem Solving**: Ability to analyze problems and propose solutions.
+        - **Cultural Fit**: Alignment with company values and job role.
+        - **Confidence and Clarity**: Confidence in responses, engagement, and clarity.
+
+        In addition to the scores and assessment, provide a list of concrete, actionable 'improvementTips' that the candidate can follow to improve their performance in future interviews.
         `,
       system:
-        "You are a professional interviewer analyzing a mock interview. Your task is to evaluate the candidate based on structured categories",
+        "You are a professional interviewer analyzing a mock interview. Your task is to evaluate the candidate based on structured categories and provide actionable feedback.",
     });
 
     const feedback = {
@@ -45,6 +52,7 @@ export async function createFeedback(params: CreateFeedbackParams) {
       categoryScores: object.categoryScores,
       strengths: object.strengths,
       areasForImprovement: object.areasForImprovement,
+      improvementTips: object.improvementTips,
       finalAssessment: object.finalAssessment,
       createdAt: new Date().toISOString(),
     };
@@ -59,10 +67,24 @@ export async function createFeedback(params: CreateFeedbackParams) {
 
     await feedbackRef.set(feedback);
 
+    // Denormalize summary into the interviews document for instant dashboard updates
+    await db.collection("interviews").doc(interviewId).update({
+      feedbackSummary: {
+        totalScore: feedback.totalScore,
+        finalAssessment: feedback.finalAssessment,
+      },
+      finalized: true,
+    });
+
+    revalidatePath("/");
+    revalidatePath(`/interview/${interviewId}`);
+    revalidatePath(`/interview/${interviewId}/feedback`);
+
     return { success: true, feedbackId: feedbackRef.id };
-  } catch (error) {
+  } catch (error: any) {
     console.error("Error saving feedback:", error);
-    return { success: false };
+    const message = error?.message || error?.toString() || "Unknown error";
+    return { success: false, error: message };
   }
 }
 
@@ -107,6 +129,21 @@ export async function getLatestInterviews(
     id: doc.id,
     ...doc.data(),
   })) as Interview[];
+}
+
+export async function getAllFeedbackByUserId(
+  userId: string
+): Promise<Feedback[]> {
+  const querySnapshot = await db
+    .collection("feedback")
+    .where("userId", "==", userId)
+    .orderBy("createdAt", "desc")
+    .get();
+
+  return querySnapshot.docs.map((doc) => ({
+    id: doc.id,
+    ...doc.data(),
+  })) as Feedback[];
 }
 
 export async function getInterviewsByUserId(
